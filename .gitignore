@@ -1,0 +1,17 @@
+/data/
+*.zip
+
+.venv/
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.pytest_cache/
+
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+.DS_Store
+Thumbs.db
