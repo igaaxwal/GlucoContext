@@ -10,13 +10,13 @@ from src.data_loader import (
     cgm_readings, cgm_segments, filter_day, find_participants,
     load_participant, quality_summary,
 )
+from src.food_events import group_food_events
 
 
 st.set_page_config(page_title="GlucoContext", layout="wide")
 st.title("GlucoContext")
 st.caption("Explore recorded glucose, food and insulin data from D1NAMO.")
 
-# I support the existing folder layout and a configurable dataset location.
 project_dir = Path(__file__).resolve().parent
 dataset_name = "diabetes_subset_pictures-glucose-food-insulin"
 default_dir = project_dir.parent / "D1NAMO" / dataset_name / dataset_name
@@ -59,7 +59,7 @@ left.metric("CGM readings today", len(cgm_day))
 middle.metric("Food entries today", len(food_day))
 right.metric("Insulin records today", len(insulin_day))
 
-timeline_tab, records_tab, quality_tab = st.tabs(["Timeline", "Recorded entries", "Data quality"])
+timeline_tab, events_tab, records_tab, quality_tab = st.tabs(["Timeline", "Food events", "Recorded entries", "Data quality"])
 with timeline_tab:
     if cgm_day["glucose"].notna().any():
         chart = go.Figure()
@@ -106,6 +106,33 @@ with timeline_tab:
     else:
         st.info("No numeric insulin entries for this date. This does not establish that no insulin was taken.")
     st.caption("Values are shown as recorded; units still need verification against the source documentation. This view does not establish causes of glucose changes.")
+
+with events_tab:
+    st.subheader("Candidate food events")
+    gap_minutes = st.selectbox("Maximum gap between consecutive food entries (minutes)", [15, 30, 60], index=1)
+    st.caption(
+        "The 30-minute default is provisional. Entries stay together when the gap from "
+        "the previous entry is at most the selected threshold. A group can therefore "
+        "last longer than the threshold. These groups are not confirmed meals."
+    )
+    events = group_food_events(tables["food"], gap_minutes)
+    if not events.empty:
+        start = pd.Timestamp(selected_date)
+        events = events.loc[events["start"].lt(start + pd.Timedelta(days=1)) & events["end"].ge(start)]
+    st.metric("Candidate events overlapping this date", len(events))
+    if events.empty:
+        st.info("No dated food events overlap this date.")
+    else:
+        st.dataframe(events.rename(columns={
+            "event_id": "Event", "start": "Start", "end": "End",
+            "entry_count": "Food entries", "duration_minutes": "Duration (minutes)",
+            "descriptions": "Recorded descriptions",
+        }), hide_index=True)
+        st.caption("Events crossing midnight appear on both dates with the same event number. Each row shows the full event.")
+    undated_food = int(tables["food"]["timestamp"].isna().sum())
+    if undated_food:
+        st.warning(f"{undated_food} food entries for this participant have no usable timestamp and cannot be grouped. They remain in the Data quality tab.")
+    st.caption("Duplicate entries are retained for review. Glucose response windows and clustering are not included yet.")
 
 with records_tab:
     for label, table in [("Food entries", food_day), ("Insulin records", insulin_day), ("Glucose records", glucose_day)]:
